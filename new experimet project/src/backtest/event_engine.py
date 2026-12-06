@@ -101,9 +101,17 @@ class BacktestEngine:
             min_expected_net_profit=float(risk_cfg.get("min_expected_net_profit", 0.0)),
             min_signal_score=self.min_score,
             risk_cfg=risk_cfg,
+            require_profit_after_costs=bool(risk_cfg.get("require_profit_after_costs", True)),
+            min_net_cents_after_costs=float(risk_cfg.get("min_net_cents_after_costs", 2.0)),
             max_breakeven_wr=float(risk_cfg.get("max_breakeven_wr", 0.62)),
         )
         self.stops = StopManager()
+        from src.risk.target_manager import TargetManager
+        self.targets = TargetManager(
+            mode=getattr(strategies[0], "target_mode", "r_multiple") if strategies else "r_multiple",
+            cost_buffer_atr=0.25,
+        )
+        self.target_mode = getattr(strategies[0], "target_mode", "r_multiple") if strategies else "r_multiple"
         self.starting_equity = float(starting_equity)
         self.warmup = int(warmup_bars)
 
@@ -176,11 +184,15 @@ class BacktestEngine:
                         entry_time=ts,
                         entry_price=fill,
                         quantity=pending_sizing.quantity,
+                        initial_quantity=pending_sizing.quantity,
                         stop_loss=pending.stop_loss,
                         take_profit=pending.take_profit,
                         fees=fee,
                         regime=row.get("regime"),
                         initial_stop=pending.stop_loss,
+                        target_mode=pending.target_mode,
+                        partial_cents=pending.partial_cents,
+                        partial_fraction=pending.partial_fraction,
                     )
                     portfolio.open_position(Position(trade=trade), fee)
                     self.limits.register_entry()
@@ -193,7 +205,26 @@ class BacktestEngine:
             pos = portfolio.positions.get(symbol)
             if pos is not None:
                 pos.trade.bars_held += 1
-                event = check_exit(pos, row, self.assume_stop_first)
+                self.targets.attach_partial_level(pos)
+
+                # 2a. PARTIAL PROFIT: book the slice, then cover costs and run.
+                if self.targets.should_take_partial(pos, row):
+                    partial_price = pos.partial_price
+                    fraction = pos.trade.partial_fraction or 0.5
+                    portfolio.close_position(
+                        symbol, partial_price, ts, ExitReason.TARGET,
+                        self.costs.cost_of_fill(partial_price,
+                                                pos.trade.quantity * fraction),
+                        fraction=fraction,
+                    )
+                    pos.partial_done = True
+                    # Move the stop to cover round-trip costs on what remains.
+                    self.stops._move_to_cost_cover(pos, row)
+                    pos = portfolio.positions.get(symbol)
+                    if pos is None:
+                        pos = None
+
+                event = check_exit(pos, row, self.assume_stop_first) if pos is not None else None
                 reason = event.reason if event is not None else None
                 if event is not None and reason is not None and reason.value == "stop":
                     # Was this the initial protection, or a moved stop?
@@ -218,7 +249,7 @@ class BacktestEngine:
                         trade.net_pnl, portfolio.equity({symbol: row["close"]})
                     )
                     pos = None
-                else:
+                elif pos is not None:
                     # ---- 3. trailing stop ----------------------------------- #
                     self.stops.update(pos, row)
 

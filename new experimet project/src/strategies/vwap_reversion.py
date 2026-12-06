@@ -61,21 +61,6 @@ class VWAPReversionStrategy(Strategy):
                 "range reversion long: lower band + support + reclaim toward VWAP", min_rr,
             )
 
-        in_upper_band = close >= row["bb_upper"] - 0.15 * atr
-        reject_down = close < row["open"]
-        near_res = row.get("distance_to_resistance_atr", 99) < 2.0
-        room_dn = (close - vwap) / (atr + 1e-12)
-
-        if in_upper_band and reject_down and near_res and room_dn > 0.3 and rsi > self.rsi_sell:
-            has_rej = any(row.get(k, 0) for k in ("shooting_star", "pin_bear", "rejection_high", "engulf_bear"))
-            stop = row["high"] + self.stop_atr_buffer * atr
-            risk = stop - close
-            if risk <= 0:
-                return None
-            target = vwap
-            score, _ = score_setup(ScoreContext(row=row, side=-1))
-            return self._build_signal(
-                symbol, row, self.name, Side.SHORT, ts, close, stop, target, score,
-                "range reversion short: upper band + resistance + reject toward VWAP", min_rr,
-            )
+        # PRD locked decision: LONG ONLY. In a bearish HTF bias the system
+        # stands aside (a reversion long into a strong downtrend is rejected).
         return None

@@ -22,6 +22,7 @@ class TrailConfig:
     trail_atr_mult: float = 2.5       # chandelier distance behind best price
     use_swing_trail: bool = True
     time_exit_bars: int = 120         # None/0 disables
+    round_trip_cost_bps: float = 26.0  # used to cover costs after a partial
 
 
 class StopManager:
@@ -90,3 +91,16 @@ class StopManager:
             pos.trade.stop_loss = max(pos.trade.stop_loss, candidate)
         else:
             pos.trade.stop_loss = min(pos.trade.stop_loss, candidate)
+
+    def _move_to_cost_cover(self, pos: Position, row: pd.Series) -> None:
+        """After banking a partial, put the stop where the round trip is free."""
+        side = 1 if pos.trade.side.value == "long" else -1
+        cost_bps = self.trail.round_trip_cost_bps
+        # Cover entry+exit costs already incurred on the remaining size.
+        cost_distance = pos.trade.entry_price * cost_bps / 10_000.0
+        cover = pos.trade.entry_price + side * cost_distance
+        if side > 0:
+            pos.trade.stop_loss = max(pos.trade.stop_loss, cover)
+        else:
+            pos.trade.stop_loss = min(pos.trade.stop_loss, cover)
+        pos.breakeven_moved = True

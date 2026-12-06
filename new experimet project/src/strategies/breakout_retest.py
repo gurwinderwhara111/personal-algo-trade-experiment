@@ -54,24 +54,4 @@ class BreakoutRetestStrategy(Strategy):
                 "breakout long: range break + volume + retest hold", min_rr,
             )
 
-        # ---------------- SHORT ----------------
-        short_retest = (
-            row.get("range_retest_from_below", 0)
-            and (rvol or 0.0) >= self.min_rvol
-            and row.get("distance_to_support_atr", 99) < 2.0
-        )
-        if short_retest:
-            stop = row["range_low"] + self.stop_atr_buffer * atr
-            risk = stop - close
-            if risk <= 0:
-                return None
-            measured = row["range_low"] - (row["range_high"] - row["range_low"])
-            target = min(measured, close - 2.0 * risk)
-            if (close - target) / (atr + 1e-12) > 3 * self.max_extension_atr:
-                target = close - 3 * self.max_extension_atr * atr
-            score, _ = score_setup(ScoreContext(row=row, side=-1))
-            return self._build_signal(
-                symbol, row, self.name, Side.SHORT, ts, close, stop, target, score,
-                "breakout short: range break + volume + retest fail", min_rr,
-            )
         return None

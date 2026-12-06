@@ -1,0 +1,96 @@
+//@version=6
+// =============================================================================
+// BTCUSDT regime dashboard (visualisation companion to the Python engine)
+//
+// IMPORTANT: this script only VISUALISES the regime classification computed by
+// the Python platform. It does not trade. Python owns the final risk and
+// execution decision; TradingView alerts are proposals only.
+//
+// Timeframe contract: run on 15m for regime, 5m for setup, 1m for execution.
+// =============================================================================
+
+indicator("BTCUSDT Regime Dashboard", overlay=true, max_lines_count=500, max_labels_count=500)
+
+// ---- inputs ---------------------------------------------------------------
+emaLongLen   = input.int(200, "Regime EMA length")
+emaShortLen  = input.int(50,  "Trend EMA length")
+emaFastLen   = input.int(20,  "Setup EMA length")
+adxLen       = input.int(14,  "ADX length")
+adxTrend     = input.float(25.0, "ADX strong-trend threshold")
+adxRange     = input.float(18.0, "ADX range threshold")
+chopLen      = input.int(14,  "Choppiness length")
+chopRange    = input.float(61.5, "Choppiness range threshold")
+rangeLen     = input.int(20, "Range lookback")
+
+// ---- calculations ---------------------------------------------------------
+ema200 = ta.ema(close, emaLongLen)
+ema50  = ta.ema(close, emaShortLen)
+ema20  = ta.ema(close, emaFastLen)
+
+dirmov(len) =>
+    up = ta.change(high)
+    dn = -ta.change(low)
+    plusDM = (up > dn and up > 0) ? up : 0.0
+    minusDM = (dn > up and dn > 0) ? dn : 0.0
+    [plusDM, minusDM]
+
+tr = ta.rma(math.max(math.max(high - low, math.abs(high - close[1])), math.abs(low - close[1])), adxLen)
+plus  = 100 * ta.rma(dirmov(adxLen)[0], adxLen) / tr
+minus = 100 * ta.rma(dirmov(adxLen)[1], adxLen) / tr
+dx    = 100 * math.abs(plus - minus) / (plus + minus)
+adx   = ta.rma(dx, adxLen)
+
+rangeSum = ta.rma(atr(chopLen), chopLen)  // approximation; the engine uses exact TR sum
+rangeHi  = ta.highest(high, chopLen)
+rangeLo  = ta.lowest(low, chopLen)
+chop     = 100 * math.log10(rangeSum / math.max(rangeHi - rangeLo, syminfo.mintick)) / math.log10(chopLen)
+
+atrPct = ta.percentrank(atr(14), 100) / 100.0
+atrExtreme = input.float(0.92, "Extreme-volatility ATR percentile")
+
+// ---- regime classification (mirrors the Python classifier) ----------------
+var string regime = "UNCLEAR"
+if not barstate.isconfirmed
+    // keep the previous regime until the bar closes
+    regime := nz(regime[1], "UNCLEAR")
+else if barstate.isconfirmed
+    if atrPct >= atrExtreme
+        regime := "EXTREME_VOLATILITY"
+    else if adx >= adxTrend and chop < 50.0 and close > ema200 and ema50 > ema50[3]
+        regime := "BULL_TREND"
+    else if adx >= adxTrend and chop < 50.0 and close < ema200 and ema50 < ema50[3]
+        regime := "BEAR_TREND"
+    else if adx <= adxRange and chop >= chopRange
+        regime := "RANGE"
+    else
+        regime := "UNCLEAR"
+
+// ---- plots ----------------------------------------------------------------
+plot(ema200, "15m EMA200", color=regime == "BULL_TREND" ? color.teal : color.gray, linewidth=2)
+plot(ema50,  "15m EMA50",  color=color.orange)
+plot(ema20,  "5m EMA20",   color=color.new(color.blue, 60))
+
+var table dash = table.new(position.top_right, 2, 7, bgcolor=color.new(color.black, 20))
+if barstate.islast
+    dash.cell(0, 0, "REGIME", text_color=color.white, text_size=size.small)
+    dash.cell(1, 0, regime,  text_color=regime == "BEAR_TREND" or regime == "EXTREME_VOLATILITY"
+        ? color.red : regime == "BULL_TREND" ? color.green : color.gray, text_size=size.normal)
+    dash.cell(0, 1, "ADX",    text_color=color.white, text_size=size.small)
+    dash.cell(1, 1, str.tostring(adx, "#.#"), text_color=color.white, text_size=size.small)
+    dash.cell(0, 2, "CHOP",   text_color=color.white, text_size=size.small)
+    dash.cell(1, 2, str.tostring(chop, "#.#"),    text_color=color.white, text_size=size.small)
+    dash.cell(0, 3, "ATR%ile",text_color=color.white, text_size=size.small)
+    dash.cell(1, 3, str.tostring(atrPct, "#%"), text_color=color.white, text_size=size.small)
+    dash.cell(0, 4, "ROUTED", text_color=color.white, text_size=size.small)
+    dash.cell(1, 4, regime == "BULL_TREND" ? "trend_pullback"
+        : regime == "RANGE" ? "vwap_reversion"
+        : regime == "EXPANSION" ? "breakout_retest" : "NO TRADE",
+        text_color=color.white, text_size=size.small)
+    dash.cell(0, 5, "DIRECTION", text_color=color.white, text_size=size.small)
+    dash.cell(1, 5, "long only", text_color=color.orange, text_size=size.small)
+    dash.cell(0, 6, "TIME",   text_color=color.white, text_size=size.small)
+    dash.cell(1, 6, str.tostring(time, "HH:mm"), text_color=color.white, text_size=size.small)
+
+alertcondition(regime == "BULL_TREND", "Bull trend regime", "regime=BULL_TREND")
+alertcondition(regime == "RANGE", "Range regime", "regime=RANGE")
+alertcondition(regime == "EXTREME_VOLATILITY", "Extreme volatility", "regime=EXTREME_VOLATILITY")

@@ -1,0 +1,71 @@
+//@version=6
+// =============================================================================
+// Strategy A — trend pullback (LONG ONLY)
+//
+// Visual validation companion to the Python `trend_pullback` engine.
+// It plots the setup and produces an alert that the Python engine can read as a
+// PROPOSAL. Python recalculates risk, spread and costs before any execution.
+// =============================================================================
+
+strategy("BTCUSDT Trend Pullback (A)", overlay=true, default_qty_type=strategy.percent_of_equity,
+     commission_type=strategy.commission.percent, commission_value=0.1, pyramiding=0)
+
+// ---- inputs ---------------------------------------------------------------
+emaLongLen  = input.int(200, "15m EMA200")
+emaShortLen = input.int(50,  "15m EMA50")
+emaFastLen  = input.int(20,  "5m EMA20")
+adxLen      = input.int(14,  "ADX length")
+adxMin      = input.float(18.0, "Minimum ADX")
+atrLen      = input.int(14,  "ATR length")
+stopBuffer  = input.float(0.35, "Stop ATR buffer")
+rrTarget    = input.float(2.0,  "Reward:risk target")
+minRvol     = input.float(0.6,  "Minimum relative volume")
+
+// ---- indicators -----------------------------------------------------------
+ema200 = ta.ema(close, emaLongLen)
+ema50  = ta.ema(close, emaShortLen)
+ema20  = ta.ema(close, emaFastLen)
+adx    = ta.adx(adxLen)
+atr    = ta.atr(atrLen)
+rvol   = volume / ta.sma(volume, 96)
+
+// ---- market structure (confirmed swings only) -----------------------------
+pivotHi = ta.pivothigh(3, 3)
+pivotLo = ta.pivotlow(3, 3)
+var float lastSwingLow = na
+var float lastSwingHigh = na
+if not na(pivotLo)
+    lastSwingLow := pivotLo
+if not na(pivotHi)
+    lastSwingHigh := pivotHi
+
+// ---- long conditions (mirrors the Python engine) --------------------------
+trendOk    = close > ema200 and ema50 > ema50[3] and ema20 > ema50
+structureOk= close > lastSwingLow
+pullbackOk = close < ema20 + 0.35 * atr and close > ema20 - 0.35 * atr
+confirmOk  = close > high[1] or close > open[1]
+volOk      = rvol > minRvol
+adxOk      = adx > adxMin
+
+longCond = trendOk and structureOk and pullbackOk and confirmOk and volOk and adxOk
+
+// ---- stops and targets ----------------------------------------------------
+structStop = math.min(math.min(low[1], low[2]), lastSwingLow)
+stopPrice  = structStop - stopBuffer * atr
+risk       = close - stopPrice
+targetPrice= close + rrTarget * risk
+
+if longCond and strategy.position_size == 0
+    strategy.entry("TL", strategy.long)
+    strategy.exit("TL exit", "TL", stop=stopPrice, limit=targetPrice)
+
+// ---- visuals --------------------------------------------------------------
+plot(ema200, "EMA200", color=color.teal)
+plot(ema50, "EMA50", color=color.orange)
+plot(ema20, "EMA20", color=color.new(color.blue, 50))
+plotshape(longCond, "pullback long", style=shape.triangleup, location=location.belowbar,
+     color=color.green, size=size.small)
+
+plotchar(structStop, "structural stop", "", location.bottom)
+
+alertcondition(longCond, "Trend pullback long", "strategy=trend_pullback&side=long")

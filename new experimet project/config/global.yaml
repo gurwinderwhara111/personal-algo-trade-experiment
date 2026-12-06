@@ -20,6 +20,9 @@ research:
   assume_stop_first_on_conflict: true
   # Persist a rejected-signal log so we can audit whether filters help.
   log_rejected_signals: true
+  # PRD timeframe split: 15m = regime, 5m = setup, 1m = execution.
+  base_timeframe: 1m
+  higher_timeframes: ["5m", "15m", "1h"]
 
 universe:
   btc:

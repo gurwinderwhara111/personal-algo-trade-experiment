@@ -24,6 +24,7 @@ from src.core.logger import get_logger
 from src.data.downloader import load_or_fetch_ohlcv
 from src.data.validator import save_validated, validate
 from src.features.feature_builder import build_features
+from src.features.multi_timeframe import add_higher_timeframes
 from src.feeds.synthetic_feed import generate_synthetic_ohlcv
 from src.intelligence.regime_detector import RegimeThresholds, classify_regimes
 from src.intelligence.session_detector import add_session
@@ -53,6 +54,8 @@ def build_data(cfg: dict, market_cfg: dict, args) -> tuple:
 
 
 def run_pipeline(cfg, market_cfg, args) -> int:
+    if getattr(args, "equity", None):
+        cfg["starting_equity"] = float(args.equity)
     symbol = market_cfg["symbol"]
     interval = market_cfg["data"]["interval"]
     exec_cfg = cfg.get("execution", {})
@@ -72,6 +75,12 @@ def run_pipeline(cfg, market_cfg, args) -> int:
 
     logger.info("building features")
     feats = build_features(df)
+    # Higher-timeframe context, aligned using only completed candles.
+    timeframes = tuple(
+        cfg.get("research", {}).get("higher_timeframes", ("5m", "15m", "1h"))
+    )
+    feats = add_higher_timeframes(feats, timeframes=timeframes,
+                                   base_interval=market_cfg.get("base_timeframe", "1m"))
     feats["regime"] = classify_regimes(feats, RegimeThresholds())
     feats = add_session(feats, market_cfg.get("session_calendar", "crypto_24_7"))
     logger.info("features: %d bars x %d columns", len(feats), len(feats.columns))
@@ -82,6 +91,14 @@ def run_pipeline(cfg, market_cfg, args) -> int:
         BreakoutRetestStrategy(),
         LiquiditySweepStrategy(),
     ]
+    # Exit geometry from config (cents target / partial runner / R-multiple).
+    exits_cfg = exec_cfg.get("exits", {})
+    for strategy in strategies:
+        strategy.target_mode = args.exit_mode or exits_cfg.get("mode", "r_multiple")
+        strategy.target_cents = args.target_cents or exits_cfg.get("target_cents")
+        strategy.target_bps = args.target_bps or exits_cfg.get("target_bps")
+        strategy.partial_cents = args.partial_cents or exits_cfg.get("partial_cents")
+        strategy.partial_fraction = float(exits_cfg.get("partial_fraction", 0.5))
     if args.strategy:
         wanted = set(args.strategy.split(","))
         strategies = [s for s in strategies if s.name in wanted] or strategies
@@ -94,6 +111,32 @@ def run_pipeline(cfg, market_cfg, args) -> int:
         report.strategy_results = rp.strategy_comparison(
             feats, strategies, market_cfg, exec_cfg, risk_cfg,
             equity=float(cfg.get("starting_equity", 100.0)), warmup=args.warmup,
+        )
+        if args.sweep:
+            from src.strategies.base import Strategy  # noqa: F401
+
+            def factory(params):
+                return [
+                    TrendPullbackStrategy(reward_risk=params["reward_risk"],
+                                          stop_atr_buffer=params["stop_atr_buffer"]),
+                    LiquiditySweepStrategy(reward_risk=params["reward_risk"],
+                                           stop_atr_buffer=params["stop_atr_buffer"]),
+                    BreakoutRetestStrategy(stop_atr_buffer=params["stop_atr_buffer"]),
+                ]
+
+            grid = [
+                {"reward_risk": rr, "stop_atr_buffer": st}
+                for rr in (1.0, 1.3, 1.6, 2.0)
+                for st in (0.2, 0.35, 0.5)
+            ]
+            sweep = rp.parameter_sweep(
+                feats, factory, grid, market_cfg, exec_cfg, risk_cfg,
+                equity=float(cfg.get("starting_equity", 100.0)), warmup=args.warmup,
+            )
+            print(rp.format_sweep(sweep))
+            print()
+        report.benchmark = rp.random_entry_benchmark(
+            feats, n_trades=args.benchmark, seed=cfg.get("random_seed", 7),
         )
         report.stress_results = rp.stress_tests(
             feats, strategies, market_cfg, exec_cfg, risk_cfg,
@@ -210,6 +253,23 @@ def main() -> int:
     parser.add_argument("--max-trades-per-day", type=int, default=None)
     parser.add_argument("--warmup", type=int, default=260)
     parser.add_argument("--walk-forward", action="store_true")
+    parser.add_argument("--exit-mode", default=None,
+                        choices=["r_multiple", "cents", "cents_trail", "bps"],
+                        help="exit geometry (overrides config)")
+    parser.add_argument("--target-cents", type=float, default=None,
+                        help="absolute dollar take-profit, e.g. 20")
+    parser.add_argument("--zone", type=float, default=None,
+                        help="require price within X*ATR of EMA20 (pullback zone)")
+    parser.add_argument("--target-bps", type=float, default=None,
+                        help="scale-free target as bps of notional")
+    parser.add_argument("--partial-cents", type=float, default=None,
+                        help="first slice for cents_trail")
+    parser.add_argument("--sweep", action="store_true",
+                        help="grid-search reward:risk x stop ATR buffer")
+    parser.add_argument("--benchmark", type=int, default=200,
+                        help="number of random-entry benchmark trades")
+    parser.add_argument("--equity", type=float, default=None,
+                        help="override starting simulated equity")
     parser.add_argument("--target-daily", type=float, default=10.0,
                         help="daily income target used for the capital analysis")
     parser.add_argument("--research", action="store_true",

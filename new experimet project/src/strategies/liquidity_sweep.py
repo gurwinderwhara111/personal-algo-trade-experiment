@@ -55,19 +55,4 @@ class LiquiditySweepStrategy(Strategy):
                 "liquidity sweep long: equal-low sweep + reclaim + CHoCH", min_rr,
             )
 
-        # SHORT: sweep of the high, rejection, room to support
-        need_room_s = row.get("distance_to_support_atr", 0) > 0.8
-        if row.get("sweep_high_reject", 0) and need_room_s:
-            stop = row["high"] + self.stop_atr_buffer * atr
-            risk = stop - close
-            if risk <= 0:
-                return None
-            target = close - self.reward_risk * risk
-            bonus = 1.0 if row.get("choch_bear", 0) else 0.7
-            score, _ = score_setup(ScoreContext(row=row, side=-1))
-            score = round(min(1.0, score * bonus), 4)
-            return self._build_signal(
-                symbol, row, self.name, Side.SHORT, ts, close, stop, target, score,
-                "liquidity sweep short: equal-high sweep + rejection + CHoCH", min_rr,
-            )
         return None

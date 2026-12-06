@@ -1,0 +1,66 @@
+//@version=6
+// =============================================================================
+// Strategy B — VWAP mean reversion (LONG ONLY)
+//
+// Only fires when the market is genuinely RANGING. Never averages down.
+// Visual companion to the Python `vwap_reversion` engine.
+// =============================================================================
+
+strategy("BTCUSDT VWAP Reversion (B)", overlay=true, default_qty_type=strategy.percent_of_equity,
+     commission_type=strategy.commission.percent, commission_value=0.1, pyramiding=0)
+
+// ---- inputs ---------------------------------------------------------------
+adxLen    = input.int(14, "ADX length")
+adxMax    = input.float(20.0, "Max ADX for a ranging market")
+bbLen     = input.int(20, "Bollinger length")
+bbMult    = input.float(2.0, "Bollinger multiplier")
+rsiLen    = input.int(14, "RSI length")
+rsiMax    = input.float(40.0, "RSI exhaustion threshold")
+atrLen    = input.int(14, "ATR length")
+stopBuf   = input.float(0.3, "Stop ATR buffer")
+vwapSrc   = input.source(hlc3, "VWAP source")
+
+// ---- indicators -----------------------------------------------------------
+vwap    = ta.vwap(vwapSrc)
+bbMid   = ta.sma(close, bbLen)
+bbDev   = bbMult * ta.stdev(close, bbLen)
+bbLow   = bbMid - bbDev
+bbUp    = bbMid + bbDev
+rsi     = ta.rsi(close, rsiLen)
+adx     = ta.adx(adxLen)
+atr     = ta.atr(atrLen)
+
+// Support zone from confirmed pivots.
+pivotLo = ta.pivotlow(3, 3)
+var float lastSwingLow = na
+if not na(pivotLo)
+    lastSwingLow := pivotLo
+nearSupport = not na(lastSwingLow) and math.abs(close - lastSwingLow) < 2.0 * atr
+
+// ---- long conditions ------------------------------------------------------
+rangeOk   = adx < adxMax
+belowBand = close <= bbLow + 0.15 * atr
+reclaim   = close > open                      // bar closed back inside the band
+exhaust   = rsi < rsiMax
+roomOk    = (vwap - close) / atr > 0.3        // room to fair value
+
+longCond = rangeOk and belowBand and reclaim and exhaust and nearSupport and roomOk
+
+// ---- stops and targets ----------------------------------------------------
+stopPrice = low - stopBuf * atr
+target    = vwap
+
+if longCond and strategy.position_size == 0
+    strategy.entry("VR", strategy.long)
+    strategy.exit("VR exit", "VR", stop=stopPrice, limit=target)
+
+// ---- visuals --------------------------------------------------------------
+p1 = plot(bbMid, "BB mid", color=color.gray)
+p2 = plot(bbUp, "BB upper", color=color.new(color.red, 60))
+p3 = plot(bbLow, "BB lower", color=color.new(colorgreen if false else color.green, 60))
+fill(p2, p3, color=color.new(color.blue, 90))
+plot(vwap, "VWAP", color=color.purple, linewidth=2)
+plotshape(longCond, "reversion long", style=shape.triangleup, location=location.belowbar,
+     color=color.green, size=size.small)
+
+alertcondition(longCond, "VWAP reversion long", "strategy=vwap_reversion&side=long")

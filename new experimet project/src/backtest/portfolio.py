@@ -52,19 +52,35 @@ class Portfolio:
         self.cash -= fee
         self.positions[pos.trade.symbol] = pos
 
-    def close_position(self, symbol: str, price: float, exit_ts, reason: str, fee: float) -> Trade:
-        pos = self.positions.pop(symbol)
+    def close_position(self, symbol: str, price: float, exit_ts, reason: str, fee: float,
+                       fraction: float = 1.0) -> Trade:
+        """Close ``fraction`` of a position. Partial exits bank PnL immediately.
+
+        ``trade.gross_pnl`` and ``trade.fees`` accumulate across partial and
+        final exits, so the final ``net_pnl`` is the whole-trade result.
+        """
+        pos = self.positions.get(symbol)
+        if pos is None:
+            raise KeyError(f"no open position for {symbol}")
         trade = pos.trade
-        trade.exit_price = price
-        trade.exit_time = exit_ts
-        trade.exit_reason = (
-            reason.value if hasattr(reason, "value") else str(reason)
-        )
-        trade.gross_pnl = gross_pnl(trade)
+        quantity = trade.quantity * fraction
+        side = trade.direction
+
+        gross = side * (price - trade.entry_price) * quantity
+        net = gross - fee
+        self.cash += net
+        trade.gross_pnl += gross
         trade.fees += fee
-        self.cash += trade.gross_pnl - fee
-        trade.net_pnl = net_pnl(trade)
-        self.trades.append(trade)
+        trade.quantity = max(0.0, trade.quantity - quantity)
+        pos.realized_partial += net
+
+        if trade.quantity <= 0.0:
+            self.positions.pop(symbol, None)
+            trade.exit_price = price
+            trade.exit_time = exit_ts
+            trade.exit_reason = reason.value if hasattr(reason, "value") else str(reason)
+            trade.net_pnl = trade.gross_pnl - trade.fees
+            self.trades.append(trade)
         return trade
 
     @property

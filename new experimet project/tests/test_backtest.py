@@ -54,7 +54,7 @@ def test_engine_runs_and_accounts_cleanly():
     # Every closed trade must have coherent accounting.
     for t in result.trades:
         assert t.exit_time is not None
-        assert t.quantity > 0
+        assert t.initial_quantity > 0          # sized position at entry
         assert abs(t.net_pnl - (t.gross_pnl - t.fees)) < 1e-9
         assert t.exit_reason is not None
     # Equity curve is monotone in time.

@@ -20,6 +20,22 @@ class Strategy(ABC):
     # A scalper cannot afford an unbounded stop. Wide structural stops are
     # rejected rather than sized into dust-sized positions.
     max_stop_atr: float = 2.5
+    # PRD locked decision: single-market spot, LONG ONLY. No short entries.
+    long_only: bool = True
+    # Exit geometry. "cents" = absolute dollar target (converted to a price
+    # level once the position is sized); "r_multiple" = price-level target;
+    # "bps" = target as bps of the notional (scale-free: the booked dollar
+    # amount grows with the account, so fees never overtake it).
+    target_mode: str = "r_multiple"
+    target_cents: float | None = None
+    target_bps: float | None = None
+    partial_cents: float | None = None
+    partial_fraction: float = 0.5
+
+    def side_allowed(self, side: Side) -> bool:
+        if self.long_only and side == Side.SHORT:
+            return False
+        return True
 
     @abstractmethod
     def generate(self, symbol: str, features: pd.DataFrame, i: int, min_rr: float) -> Signal | None:
@@ -54,6 +70,8 @@ class Strategy(ABC):
         min_rr: float,
     ) -> Signal | None:
         """Reject malformed setups (bad stop geometry or insufficient R:R)."""
+        if not self.side_allowed(side):
+            return None
         if entry <= 0 or stop <= 0:
             return None
         if side == Side.LONG and stop >= entry:
@@ -67,6 +85,11 @@ class Strategy(ABC):
                 return None
         sig = Signal(
             timestamp=ts,
+            target_mode=self.target_mode,
+            target_cents=self.target_cents,
+            target_bps=self.target_bps,
+            partial_cents=self.partial_cents,
+            partial_fraction=self.partial_fraction,
             symbol=symbol,
             strategy=strategy,
             side=side,

@@ -10,3 +10,12 @@ execution:
   min_liquidity_notional: 1000.0
   # A marketable limit behaves like a taker; maker orders are research-only for now.
   default_order_type: market
+
+# Exit geometry. "cents" = absolute dollar target, e.g. book 20c and close.
+# "cents_trail" = book a first slice, cover costs, let the rest run (PRD Mode B).
+exits:
+  mode: cents                 # r_multiple | cents | cents_trail
+  target_cents: 20.0          # dollar amount to book when mode uses cents
+  partial_cents: 10.0         # first slice for cents_trail
+  partial_fraction: 0.5       # share closed at the partial
+  min_net_cents_after_costs: 2.0

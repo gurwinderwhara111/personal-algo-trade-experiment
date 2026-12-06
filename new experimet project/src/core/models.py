@@ -64,6 +64,15 @@ class Signal:
     stop_loss: float
     take_profit: float
     score: float = 1.0
+    # Exit geometry. "r_multiple" uses take_profit as a price level;
+    # "cents" converts an absolute dollar target into a price level AFTER
+    # position sizing (the target must be per-unit to be orderable);
+    # "bps" targets bps of notional, which scales with account size.
+    target_mode: str = "r_multiple"
+    target_cents: float | None = None
+    target_bps: float | None = None
+    partial_cents: float | None = None      # book this much, trail the rest
+    partial_fraction: float = 0.5
     reason: str = ""
     regime: Optional[str] = None
     features: dict[str, Any] = field(default_factory=dict)
@@ -112,12 +121,16 @@ class Trade:
     quantity: float
     stop_loss: float
     take_profit: float
+    initial_quantity: float = 0.0   # size at entry, before partial exits
     fees: float = 0.0
     exit_time: Optional[datetime] = None
     exit_price: Optional[float] = None
     exit_reason: Optional[str] = None
     gross_pnl: float = 0.0
     net_pnl: float = 0.0
+    partial_cents: Optional[float] = None
+    partial_fraction: float = 0.5
+    target_mode: str = "r_multiple"
     bars_held: int = 0
     max_favorable: float = 0.0
     max_adverse: float = 0.0
@@ -143,6 +156,9 @@ class Position:
     best_price: float = 0.0
     initial_stop: float = 0.0
     breakeven_moved: bool = False
+    partial_done: bool = False
+    partial_price: float = 0.0      # price level that triggers the partial
+    realized_partial: float = 0.0   # pnl (net of fees) already banked
 
     def __post_init__(self) -> None:
         if self.best_price == 0.0:

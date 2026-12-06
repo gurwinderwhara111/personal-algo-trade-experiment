@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from src.backtest.event_engine import BacktestEngine, BacktestResult
@@ -41,6 +42,7 @@ class ResearchReport:
     strategy_results: list[StrategyResult] = field(default_factory=list)
     stress_results: list[dict] = field(default_factory=list)
     frequency_results: list[dict] = field(default_factory=list)
+    benchmark: dict = field(default_factory=dict)
     capital: dict = field(default_factory=dict)
     verdict: str = ""
 
@@ -104,6 +106,125 @@ def frequency_configs(features, strategies, market, execution, risk,
             "expectancy_r": m.avg_r, "max_drawdown_pct": m.max_drawdown_pct,
         })
     return out
+
+
+def random_entry_benchmark(
+    features: pd.DataFrame,
+    n_trades: int = 200,
+    stop_atr_mult: float = 1.0,
+    reward_risk: float = 2.0,
+    equity: float = 100.0,
+    risk_pct: float = 0.25,
+    seed: int = 12345,
+    cost_bps: float = 26.0,
+) -> dict:
+    """Null hypothesis: same geometry, entries at random.
+
+    A strategy engine only has edge if it beats this. On a random walk it
+    should be within noise of it; anything below it is worse than chance.
+    """
+    rng = np.random.default_rng(seed)
+    close = features["close"].to_numpy()
+    atr = features["atr14"].to_numpy()
+    high = features["high"].to_numpy()
+    low = features["low"].to_numpy()
+    volume = features["volume"].to_numpy() if "volume" in features else np.ones(len(close))
+
+    results = []
+    start = 300
+    n = len(close)
+    horizon = 30
+    for _ in range(n_trades):
+        i = int(rng.integers(start, max(start + 1, n - horizon)))
+        entry = close[i]
+        a = atr[i] if np.isfinite(atr[i]) and atr[i] > 0 else entry * 0.001
+        stop = entry - stop_atr_mult * a
+        target = entry + reward_risk * (entry - stop)
+        qty = (equity * risk_pct / 100.0) / (entry - stop + entry * cost_bps / 10_000.0)
+        if qty <= 0:
+            continue
+        exit_px, reason = _walk_exit(low, high, n, entry, stop, target, i + 1, horizon)
+        if exit_px is None:
+            continue
+        gross = (exit_px - entry) * qty
+        fee = qty * (entry + exit_px) * cost_bps / 10_000.0
+        results.append({
+            "net_pnl": gross - fee,
+            "mfe_r": _mfe_r(high, entry, stop, i, horizon, n),
+            "exit_reason": reason,
+        })
+    nets = np.array([r["net_pnl"] for r in results]) if results else np.array([0.0])
+    mfe = np.array([r["mfe_r"] for r in results]) if results else np.array([0.0])
+    return {
+        "trades": len(results),
+        "win_rate": float((nets > 0).mean()) if len(results) else 0.0,
+        "expectancy": float(nets.mean()) if len(results) else 0.0,
+        "avg_mfe_r": float(mfe.mean()),
+        "pct_reaching_1r": float((mfe >= 1.0).mean()),
+    }
+
+
+def _walk_exit(low, high, close_len, entry, stop, target, start, horizon):
+    for j in range(start, min(start + horizon, close_len)):
+        stop_hit = low[j] <= stop
+        target_hit = high[j] >= target
+        if stop_hit and target_hit:
+            return stop, "stop"          # conservative stop-first assumption
+        if stop_hit:
+            return stop, "stop"
+        if target_hit:
+            return target, "target"
+    return None, None
+
+
+def _mfe_r(high, entry, stop, i, horizon, close_len):
+    best = entry
+    for j in range(i + 1, min(i + 1 + horizon, close_len)):
+        best = max(best, high[j])
+    r = entry - stop
+    return (best - entry) / r if r > 0 else 0.0
+
+
+def parameter_sweep(
+    features,
+    strategy_factory,
+    grid: list[dict],
+    market, execution, risk, equity: float = 100.0, warmup: int = 260,
+) -> list[dict]:
+    """Grid search over trade geometry.
+
+    Reported honestly: these are IN-SAMPLE numbers for each configuration. The
+    chosen configuration must then pass the walk-forward test on untouched
+    data before anyone believes it.
+    """
+    out: list[dict] = []
+    for params in grid:
+        strategies = strategy_factory(params)
+        res = _run(features, strategies, market, execution, risk, equity, warmup)
+        m = res.metrics
+        out.append({
+            "params": dict(params), "trades": m.n_trades,
+            "net_pnl": m.total_net_pnl, "expectancy_r": m.avg_r,
+            "win_rate": m.win_rate, "profit_factor": m.profit_factor,
+            "max_drawdown_pct": m.max_drawdown_pct,
+            "pct_2r": m.pct_reaching_2r, "trades_per_day": m.trades_per_day,
+        })
+    out.sort(key=lambda r: r["expectancy_r"], reverse=True)
+    return out
+
+
+def format_sweep(rows: list[dict]) -> str:
+    lines = [" PARAMETER SWEEP (in-sample; must be confirmed out-of-sample)",
+             f"   {'reward:risk':>11}{'stop ATR':>10}{'n':>6}{'win%':>8}{'exp R':>9}"
+             f"{'net PnL':>11}{'2R%':>7}{'maxDD%':>8}"]
+    for r in rows:
+        p = r["params"]
+        lines.append(
+            f"   {p.get('reward_risk', float('nan')):>11}{p.get('stop_atr_buffer', float('nan')):>10}"
+            f"{r['trades']:>6}{r['win_rate'] * 100:>8.1f}{r['expectancy_r']:>+9.3f}"
+            f"{r['net_pnl']:>11.2f}{r['pct_2r'] * 100:>7.0f}{r['max_drawdown_pct']:>8.2f}"
+        )
+    return "\n".join(lines)
 
 
 def capital_analysis(
@@ -191,6 +312,18 @@ def format_research_report(report: ResearchReport, market: dict, timeframe: str)
     for r in report.frequency_results:
         add(f"   {r['name']:>14}{r['cap']:>6}{r['trades']:>6}{r['trades_per_day']:>8.2f}"
             f"{r['net_pnl']:>12.2f}{r['expectancy_r']:>+9.3f}")
+    add("-" * 78)
+    add(" NULL-HYPOTHESIS BENCHMARK (random entry, identical geometry)")
+    bench = report.benchmark
+    if bench:
+        add(f"   random-entry trades : {bench.get('trades')}")
+        add(f"   win rate            : {bench.get('win_rate', 0):.2%}")
+        add(f"   expectancy          : ${bench.get('expectancy', 0):.5f}")
+        add(f"   avg MFE             : {bench.get('avg_mfe_r', 0):.2f}R")
+        for strat in report.strategy_results:
+            label = f"   vs {strat.name:<18}"
+            add(f"{label} n={strat.trades:<4} win={strat.win_rate:.2%} "
+                f"expR={strat.expectancy_r:+.3f}")
     add("-" * 78)
     add(" CAPITAL / INCOME ANALYSIS")
     capital = report.capital

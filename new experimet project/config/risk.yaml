@@ -1,6 +1,10 @@
 # Risk controls. These are research defaults, not guarantees.
 starting_equity: 100.0
 
+# PRD locked decision: single-market spot, long only, no leverage.
+long_only: true
+leverage: 1.0
+
 risk:
   risk_per_trade_pct: 0.25          # % of equity risked per trade
   daily_loss_limit_pct: 1.0         # halt new entries after this daily loss
