@@ -1,0 +1,19 @@
+# Gold adapter placeholder. Disabled until a real feed/broker is chosen.
+# XAUUSD CFD and CME MGC futures are different products with different costs.
+market:
+  key: gold
+  symbol: XAUUSD
+  asset_class: commodity
+  quote_currency: USD
+  price_decimals: 2
+  tick_size: 0.01
+  quantity_step: 0.01
+  min_notional: 100.0
+  session_calendar: commodity_weekday
+
+data:
+  source: broker            # broker | cme_mgc
+  provider: null
+  synthetic_fallback: true
+  synthetic_bars: 12000
+  enabled: false

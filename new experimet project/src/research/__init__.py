@@ -1,0 +1,1 @@
+"""Research programme: gates, stress tests, frequency comparison, capital."""

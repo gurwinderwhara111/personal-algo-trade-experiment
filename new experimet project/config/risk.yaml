@@ -1,0 +1,21 @@
+# Risk controls. These are research defaults, not guarantees.
+starting_equity: 100.0
+
+risk:
+  risk_per_trade_pct: 0.25          # % of equity risked per trade
+  daily_loss_limit_pct: 1.0         # halt new entries after this daily loss
+  max_consecutive_losses: 3         # pause after N losses in a row
+  max_concurrent_positions_per_symbol: 1
+  max_trades_per_day: 100           # a research cap, NOT a quota
+  max_allocation_pct: 95.0          # max fraction of equity deployed
+  allow_martingale: false
+  min_net_reward_risk: 1.2          # reject setups below this net R:R
+  min_expected_net_profit: 0.0      # require positive net expectancy per trade
+
+# Trade-frequency configurations to compare empirically later.
+frequency_configs:
+  - {name: quality_first, max_trades_per_day: 5}
+  - {name: active_10, max_trades_per_day: 10}
+  - {name: active_25, max_trades_per_day: 25}
+  - {name: active_50, max_trades_per_day: 50}
+  - {name: active_100, max_trades_per_day: 100}

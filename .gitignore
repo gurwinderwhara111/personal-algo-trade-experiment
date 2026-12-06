@@ -1,0 +1,14 @@
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# --- secrets: never commit ---
+*.pem
+*.key
+session-*.md
+
+# --- generated data / outputs (regenerate with the binaries) ---
+new experimet project/data/
+new experimet project/reports/
+new experimet project/*.log

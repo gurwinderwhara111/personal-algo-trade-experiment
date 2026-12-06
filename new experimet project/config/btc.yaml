@@ -1,0 +1,23 @@
+# BTC / Binance spot research configuration.
+market:
+  key: btc
+  symbol: BTCUSDT
+  asset_class: crypto
+  quote_currency: USDT
+  price_decimals: 2
+  tick_size: 0.01
+  quantity_step: 0.00001
+  min_notional: 5.0
+  session_calendar: crypto_24_7
+
+data:
+  source: binance
+  base_url: https://api.binance.com
+  endpoint: /api/v3/klines
+  interval: 1m
+  # Inclusive research window (UTC). Keep small by default to stay responsive.
+  start: "2024-01-01"
+  end: "2024-01-08"
+  # When the network is unavailable the downloader can emit synthetic data.
+  synthetic_fallback: true
+  synthetic_bars: 12000

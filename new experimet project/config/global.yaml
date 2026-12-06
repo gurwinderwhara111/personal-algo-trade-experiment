@@ -1,0 +1,62 @@
+project_name: multi_market_scalper
+timezone: UTC
+random_seed: 7
+
+paths:
+  raw: data/raw
+  validated: data/validated
+  features: data/features
+  metadata: data/metadata
+  reports: reports
+
+# The market validated first. Other markets are wired but not the default.
+active_market: btc
+
+# Research dials
+research:
+  # Signal is generated on the close of a bar and filled on the NEXT bar open.
+  execute_on_next_bar: true
+  # Conservative intrabar assumption when stop and target are both inside a bar.
+  assume_stop_first_on_conflict: true
+  # Persist a rejected-signal log so we can audit whether filters help.
+  log_rejected_signals: true
+
+universe:
+  btc:
+    market_key: btc
+    symbol: BTCUSDT
+    asset_class: crypto
+    quote_currency: USDT
+    price_decimals: 2
+    tick_size: 0.01
+    quantity_step: 0.00001
+    min_notional: 5.0
+    session_calendar: crypto_24_7
+    base_timeframe: 1m
+    decision_timeframes: [1m, 5m, 15m, 1h]
+  eurusd:
+    market_key: eurusd
+    symbol: EURUSD
+    asset_class: fx
+    quote_currency: USD
+    price_decimals: 5
+    tick_size: 0.00001
+    quantity_step: 0.01
+    min_notional: 1000.0
+    session_calendar: fx_weekday
+    base_timeframe: 1m
+    decision_timeframes: [1m, 5m, 15m, 1h]
+    enabled: false
+  gold:
+    market_key: gold
+    symbol: XAUUSD
+    asset_class: commodity
+    quote_currency: USD
+    price_decimals: 2
+    tick_size: 0.01
+    quantity_step: 0.01
+    min_notional: 100.0
+    session_calendar: commodity_weekday
+    base_timeframe: 1m
+    decision_timeframes: [1m, 5m, 15m, 1h]
+    enabled: false

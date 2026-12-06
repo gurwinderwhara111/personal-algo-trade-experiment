@@ -1,0 +1,12 @@
+# Execution / cost model. All values in basis points unless noted.
+execution:
+  maker_fee_bps: 10.0        # Binance regular spot maker
+  taker_fee_bps: 10.0        # Binance regular spot taker
+  slippage_bps: 1.0          # extra market-order slippage
+  spread_bps: 2.0            # assumed half-spread paid on entry & exit (total bps)
+  latency_bars: 1            # bars between signal and fill
+  allow_partial_fills: false
+  max_spread_bps: 15.0       # reject if wider
+  min_liquidity_notional: 1000.0
+  # A marketable limit behaves like a taker; maker orders are research-only for now.
+  default_order_type: market

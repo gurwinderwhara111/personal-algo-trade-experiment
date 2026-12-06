@@ -1,0 +1,1 @@
+"""Intelligence layer: regime, session/news filters, scoring, selection."""

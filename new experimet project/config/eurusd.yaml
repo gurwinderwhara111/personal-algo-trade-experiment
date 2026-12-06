@@ -1,0 +1,19 @@
+# EUR/USD adapter placeholder. Disabled until a real feed/broker is chosen.
+# Do NOT mix one broker's candles with another broker's execution.
+market:
+  key: eurusd
+  symbol: EURUSD
+  asset_class: fx
+  quote_currency: USD
+  price_decimals: 5
+  tick_size: 0.00001
+  quantity_step: 0.01
+  min_notional: 1000.0
+  session_calendar: fx_weekday
+
+data:
+  source: broker            # broker | cme_m6e
+  provider: null            # fill in once decided
+  synthetic_fallback: true
+  synthetic_bars: 12000
+  enabled: false
